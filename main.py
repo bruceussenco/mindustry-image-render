@@ -1,4 +1,3 @@
-import math
 import sys
 from PIL import Image, ImageOps
 
@@ -22,10 +21,8 @@ code_line_limit = 999
 draw_buffer_limit = 256
 
 # ========== mlog functions ========== #
-def rect(x, y, w, h): return f"draw rect {x} {y} {w} {h}\n"
-def line_h(x, y, s):  return f"draw rect {x} {y} {s*pixel_size} {pixel_size}\n"
-def line_v(x, y, s):  return f"draw rect {x} {y} {pixel_size} {s*pixel_size}\n"
-def pixel(x, y):      return f"draw rect {x*pixel_size} {y*pixel_size} {pixel_size} {pixel_size}\n"
+def draw_rect(x, y, w, h):
+    return f"draw rect {x*pixel_size} {y*pixel_size} {w*pixel_size} {h*pixel_size}\n"
 def color(r, g, b):   return f"draw color {r} {g} {b} 255\n"
 def clear(r, g, b):   return f"draw clear {r} {g} {b} 255\n"
 def drawflush(d):     return f"drawflush display{d}\n"
@@ -37,64 +34,83 @@ img2 = img.resize((width, height))
 img3 = ImageOps.posterize(img2, 4)
 pixels = img3.load()
 
-# map with all the pixel positions for each color, to group then
-color_group = {}
+all_colors = []
 for j in range(height):
     for i in range(width):
         cur_color = pixels[i, j]
+        if not cur_color in all_colors: all_colors.append(cur_color)
 
-        if cur_color in color_group:
-            color_group[cur_color].append((i, j))
-        else:
-            color_group[cur_color] = [(i, j)]
+color_indices = [0] * (width * height)
+for j in range(height):
+    for i in range(width):
+        index = i + j * width
+        cur_color = pixels[i, j]
+        color_indices[index] = all_colors.index(cur_color)
 
-# merge near pixel into a vertical line (x, y, size)
-h_rects = {}
-for cur_color, poss in color_group.items():
-    pos_count = len(poss)
-    if pos_count == 1:
-        h_rects[cur_color] = [(poss[0][0], poss[0][1], 1)]
-        continue
+# optimize the grid of color indices, grouping colors in rectangles, to draw all at once
+def optimize_grid(grid, grid_w, grid_h):
+    #grid = grid0.copy()
+    rects = {}
 
-    h_rect = []
-    last_x = poss[0][0]
-    last_y = poss[0][1]
-    origin_x = poss[0][0]
-    size = 1
-    for i in range(1, pos_count):
-        cur_x, cur_y = poss[i]
-        if last_x+1 == cur_x and last_y == cur_y:
-            size += 1
-        else:
-            h_rect.append((origin_x, last_y, size))
-            origin_x = cur_x
-            size = 1
-        last_x, last_y = cur_x, cur_y
+    for j in range(grid_h):
+        for i in range(grid_w):
+            index = i + j * grid_w
+            value = grid[index]
+            if value < 0: continue
+            rect_w = 1
+            rect_h = 1
+            
+            while True:
+                if i + rect_w == grid_w: break
+                if grid[index + rect_w] != value: break
+                rect_w += 1
 
-        if i == pos_count-1:
-            h_rect.append((origin_x, last_y, size))
+            while True:
+                if j + rect_h == grid_h: break
+                can_expand = True
+                for ei in range(i, i+rect_w):
+                    if grid[ei + (j+rect_h)*grid_w] != value:
+                        can_expand = False
+                        break
+                if can_expand:
+                    rect_h += 1
+                else:
+                    break
 
-    h_rects[cur_color] = h_rect
+            # mark pixels as already taken by a rect
+            for dj in range(j, j+rect_h):
+                for di in range(i, i+rect_w):
+                    grid[di + dj*grid_w] = -1
 
+            cur_rect = (i, j, rect_w, rect_h)
+            if value in rects:
+                rects[value].append(cur_rect)
+            else:
+                rects[value] = [cur_rect]
+
+    return rects
+
+rects = optimize_grid(color_indices, width, height)
 
 codes = [""]
 cur_code = 0
 code_line_count = 2
 
-for cur_color, h_rect in h_rects.items():
+
+for cur_color_index, cur_rects in rects.items():
     draw_buffer_count = 0
     if code_line_count + 1 >= code_line_limit:
-        codes[cur_code] += "stop"
         codes.append("")
         cur_code += 1
         code_line_count = 2
 
+    cur_color = all_colors[cur_color_index]
     r, g, b = cur_color
     codes[cur_code] += color(r, g, b)
     draw_buffer_count += 1
     code_line_count += 1
 
-    for rect in h_rect:
+    for rect in cur_rects:
         if draw_buffer_count >= draw_buffer_limit:
             code_line_count += 3
         else:
@@ -102,7 +118,6 @@ for cur_color, h_rect in h_rects.items():
 
         if code_line_count + 2 >= code_line_limit:
             codes[cur_code] += drawflush(1)
-            #codes[cur_code] += "stop"
             codes.append("")
             cur_code += 1
             code_line_count = 3
@@ -114,13 +129,11 @@ for cur_color, h_rect in h_rects.items():
             codes[cur_code] += color(r, g, b)
             draw_buffer_count += 1
 
-        codes[cur_code] += line_h(rect[0], height-rect[1], rect[2])
+        codes[cur_code] += draw_rect(rect[0], height-rect[1]-rect[3], rect[2], rect[3])
         draw_buffer_count += 1
 
     codes[cur_code] += drawflush(1)
     code_line_count += 1
-
-#codes[cur_code] += "stop"
 
 # ==================== #
 

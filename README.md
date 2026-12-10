@@ -1,6 +1,6 @@
 # Mindustry Image Renderer
 
-This script generates a Mindustry Schematics where a bunch of processor draw a image to tiled displays.
+This script generates a Mindustry Schematics where a bunch of processor draw a image of your choice to tiled displays.
 
 ![Project screenshot](screenshot/image1.png)
 
@@ -10,7 +10,7 @@ Then execute:
 ```
 ./compile <image-path> <width> <height> <output-schematic-name>
 ```
-`<widht>` and `<height>` refers to the number of columns and row of tiled display.
+`<widht>` and `<height>` refers to the number of columns and rows of tiled display.
 
 `<output-schematic-name>` is the name of the `.msch` schematic file, don't write the file extension the code do it.
 
