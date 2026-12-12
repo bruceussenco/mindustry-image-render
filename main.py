@@ -137,50 +137,53 @@ for cur_color_index, cur_rects in rects.items():
 
 # ==================== #
 
-def spiral_around_rect(w: int, h: int, n: int) -> list[tuple[int, int]]:
+def spiral_around_rect(w: int, h: int, n: int, s: int) -> list[tuple[int, int]]:
     if n <= 0: return []
 
     # rectangle limits
     top = h
-    bottom = -1
+    bottom = -s
     right = w
-    left = -1
+    left = -s
 
     spiral = []
 
     while len(spiral) < n:
         # top (left -> right)
-        for x in range(left+1, right+1):
+        for x in range(left+s, right+1, s):
             spiral.append((x, top))
             if len(spiral) == n: return spiral
 
         # right (top -> bottom)
-        for y in range(top-1, bottom-1, - 1):
+        for y in range(top-s, bottom-1, -s):
             spiral.append((right, y))
             if len(spiral) == n: return spiral
 
         # bottom (right -> left)
-        for x in range(right-1, left-1, -1):
+        for x in range(right-s, left-1, -s):
             spiral.append((x, bottom))
             if len(spiral) == n: return spiral
 
         # left (bottom -> top)
-        for y in range(bottom+1, top+1):
+        for y in range(bottom+s, top+1, s):
             spiral.append((left, y))
             if len(spiral) == n: return spiral
 
         # expand the limits, so the processors don't go on top of another
-        top += 1
-        bottom -= 1
-        right += 1
-        left -= 1
+        top += s
+        bottom -= s
+        right += s
+        left -= s
 
     return spiral
 
 # ==================== #
 
+processor_size = 2
+processor_type = "micro"
+if processor_size == 2: processor_type = "logic"
 processors = []
-processor_poss = spiral_around_rect(display_cols, display_rows, len(codes))
+processor_poss = spiral_around_rect(display_cols, display_rows, len(codes), processor_size)
 
 for i in range(len(codes)):
     x, y = processor_poss[i]
@@ -188,7 +191,7 @@ for i in range(len(codes)):
     dx = min(max(x, 0), display_cols-1)
     dy = min(max(y, 0), display_rows-1)
 
-    processor = f"@micro-processor at ({x} , {y}) processor\n" + \
+    processor = f"@{processor_type}-processor at ({x} , {y}) processor\n" + \
     f"links display{dx}_{dy} as display1 end\n" + \
     f"mlog = \"\"\"\n{codes[i]}\n\"\"\"\nend\n"
 
