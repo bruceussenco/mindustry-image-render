@@ -219,7 +219,7 @@ for idx_img in idx_imgs:
 anim_code = animation_code(rect_imgs, color_pallet, 175)
 final_code = "\n".join(anim_code)
 
-code_file_path = code_file_name + ".mnd"
+code_file_path = code_file_name + ".mlog"
 try:
     with open(code_file_path, "w") as f:
         f.write(final_code)

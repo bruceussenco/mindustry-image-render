@@ -1,12 +1,25 @@
 import sys
 from PIL import Image, ImageOps
 
+argc = len(sys.argv)
+
+processor_size = 2
+if argc == 6:
+    processor_size = int(sys.argv[5])
+    if processor_size != 1 and processor_size != 2:
+        print("[ERROR] processor size can only be 1 or 2")
+        sys.exit(1)
+elif argc != 5:
+    print("[ERROR] you need to provide 4 or 5 args")
+    sys.exit(1)
+
 image_path = sys.argv[1]
 schematic_name = sys.argv[4]
 
 display_cols = int(sys.argv[2])
 display_rows = int(sys.argv[3])
 
+    
 display_size = 32
 display_border = 6
 
@@ -179,7 +192,6 @@ def spiral_around_rect(w: int, h: int, n: int, s: int) -> list[tuple[int, int]]:
 
 # ==================== #
 
-processor_size = 2
 processor_type = "micro"
 if processor_size == 2: processor_type = "logic"
 processors = []
