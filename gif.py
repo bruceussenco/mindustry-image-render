@@ -1,5 +1,6 @@
+#!/bin/python3
 import sys
-from PIL import Image, ImageSequence
+from PIL import Image, ImageSequence, ImageOps
 
 if len(sys.argv) != 3:
     print("usage ./gif.py <gif-path> <output-file-name>")
@@ -13,7 +14,11 @@ draw_buffer_limit = 256
 
 instructions_per_sec = 480
 
-def image_to_indices(img, color_pallet, backgrond_color):
+pixel_size = 2
+width  = 40
+height = 40
+
+def image_to_indices(img, color_palette):
     w, h = img.size
     indices = [0] * (w*h)
     pixels = img.load()
@@ -21,10 +26,9 @@ def image_to_indices(img, color_pallet, backgrond_color):
     for j in range(h):
         for i in range(w):
             cur_color = pixels[i, j]
-            if cur_color[3] == 0: cur_color = background_color
-            if not cur_color in color_pallet:
-                color_pallet.append(cur_color)
-            indices[i + (h-j-1)*w] = color_pallet.index(cur_color)
+            if not cur_color in color_palette:
+                color_palette.append(cur_color)
+            indices[i + (h-j-1)*w] = color_palette.index(cur_color)
 
     return indices
 
@@ -70,18 +74,17 @@ def optimize_grid(grid, grid_w, grid_h):
 
     return rects
 
-pixel_size = 5
 def draw_rect(x, y, w, h): return f"draw rect {x*pixel_size} {y*pixel_size} {w*pixel_size} {h*pixel_size}"
 def color(r, g, b):        return f"draw color {r} {g} {b} 255"
 def drawflush():           return f"drawflush display1"
 
-def drawing_code(rects, color_pallet):
+def drawing_code(rect_img, color_palette):
     code = []
 
-    for color_index in rects:
-        r, g, b, a = color_pallet[color_index]
+    for color_index in rect_img:
+        r, g, b = color_palette[color_index]
         code.append(color(r, g, b))
-        for rect in rects[color_index]:
+        for rect in rect_img[color_index]:
             x, y, w, h = rect
             code.append(draw_rect(x, y, w, h))
 
@@ -96,7 +99,47 @@ def measure_line_count(rect_img):
         count += len(rect_img[col_i]) + 1
     return count
 
-def animation_code(rect_imgs, color_pallet, frame_duration):
+def frame_codes(rect_img, color_palette, instruction_limit):
+    if not rect_img: return []
+    div_rect_img = [{}]
+    cur_div = 0
+
+    rect_img_c = rect_img.copy()
+    while True:
+        biggest_color = 0
+        instruction_count = 0
+        for color_index in rect_img_c:
+            cur_ins_count = len(rect_img_c[color_index])+1
+            if cur_ins_count > instruction_count:
+                biggest_color = color_index
+                instruction_count = cur_ins_count
+
+        if instruction_count <= instruction_limit:
+            fit = False
+            for cur_div in div_rect_img:
+                if instruction_count + measure_line_count(cur_div) <= instruction_limit:
+                    cur_div.update({biggest_color: rect_img_c[biggest_color][:instruction_count-1]})
+                    fit = True
+                    break
+
+            if not fit:
+                div_rect_img.append({})
+                div_rect_img[-1].update({biggest_color: rect_img_c[biggest_color][:instruction_count-1]})
+
+            rect_img_c.pop(biggest_color, None)
+        else:
+            print("[TODO] FIX THAT")
+            sys.exit()
+            pass # TODO
+        
+        if len(rect_img_c) == 0:
+            break
+    
+    return div_rect_img
+
+
+
+def animation_code(rect_imgs, color_palette, frame_duration):
     frame_count = len(rect_imgs)
     animation_duration = frame_duration*frame_count
     max_lines_per_frame = int(instructions_per_sec * frame_duration / 1000) - 2
@@ -107,16 +150,17 @@ def animation_code(rect_imgs, color_pallet, frame_duration):
         measured += measure_line_count(rect_imgs[i]) + 3
     print("measured anim line count:", measured)
 
+    min_processor_count = 1
+
     if measured > code_line_limit:
-        print("[ERROR] code line limit:", code_line_limit)
-        print("TODO fix")#TODO
-        sys.exit()
+        div = 2
+        while True:
+            if measured/div < code_line_limit:
+                min_processor_count = div
+                break
+            div += 1
 
-    drawing_codes = []
-
-    for rect_img in rect_imgs:
-        drawing_codes.append(drawing_code(rect_img, color_pallet))
-
+    print("min processors needed:", min_processor_count)
     print("frame count:", frame_count)
     print("animation duration (ms):", animation_duration)
     print("frame duration (ms):", frame_duration)
@@ -124,35 +168,39 @@ def animation_code(rect_imgs, color_pallet, frame_duration):
     print("frame duration (instructions):", frame_duration * 480 / 1000)
     print("max instructions per frame:", max_lines_per_frame)
 
-    max_line_count = 0
-    line_count_per_frame = []
-    for i in range(frame_count):
-        cur_line_count = len(drawing_codes[i])
-        line_count_per_frame.append(cur_line_count)
-        max_line_count = max(cur_line_count, max_line_count)
-        if cur_line_count > max_lines_per_frame:
-            print("[ERROR] frame with", cur_line_count, "instructions, max:", max_lines_per_frame)
-            sys.exit()
-    print("instructions count for each frame:", line_count_per_frame)
-    print("longest frame:", max_line_count, "instructions")
+    final_frames = []
 
-    code = []
-    for i in range(frame_count-1):
-        code += drawing_codes[i]
+    for rect_img in rect_imgs:
+        final_frames.append(frame_codes(rect_img, color_palette, max_lines_per_frame))
 
-        last_line = len(code)
+    processor_count = 1
+    for frame in final_frames:
+        count = len(frame)
+        if count > processor_count:
+            processor_count = count
 
-        code.append(f"op mod cicle @time {animation_duration}")
-        code.append(f"jump {last_line} lessThan cicle {(i+1)*frame_duration}")
-        code.append(drawflush())
+    print("processors needed:", processor_count)
 
-    code += drawing_codes[-1]
-    last_line = len(code)
-    code.append(f"op mod cicle @time {animation_duration}")
-    code.append(f"jump {last_line} greaterThanEq cicle {(frame_count-1)*frame_duration}")
-    code.append(drawflush())
+    codes = []
+    for i in range(processor_count): codes.append([])
+    for cur_frame in range(frame_count):
+        for cur_processor in range(processor_count):
+            if len(final_frames[cur_frame]) >= cur_processor+1:
+                codes[cur_processor] += drawing_code(final_frames[cur_frame][cur_processor], color_palette)
+            
+            if cur_frame == frame_count-1:
+                last_line = len(codes[cur_processor])
+                codes[cur_processor].append(f"op mod cicle @time {animation_duration}")
+                codes[cur_processor].append(f"jump {last_line} greaterThanEq cicle {(frame_count-1)*frame_duration}")
+                codes[cur_processor].append(drawflush())
+            else:
+                last_line = len(codes[cur_processor])
 
-    return code
+                codes[cur_processor].append(f"op mod cicle @time {animation_duration}")
+                codes[cur_processor].append(f"jump {last_line} lessThan cicle {(cur_frame+1)*frame_duration}")
+                codes[cur_processor].append(drawflush())
+
+    return codes
 
 def gif_pixel_count(idx_imgs):
     pixel_count = 0
@@ -198,15 +246,13 @@ def remove_repeated_pixels(idx_imgs, width, height):
     print("--------------------------------")
 
 gif = Image.open(gif_path)
-width, height = gif.size
 
-background_color = (255, 255, 255, 255)
-
-color_pallet = []
+color_palette = []
 idx_imgs = []
 for gif_frame in ImageSequence.Iterator(gif):
-    frame   = gif_frame.convert("RGBA")
-    idx_img = image_to_indices(frame, color_pallet, background_color)
+    frame   = gif_frame.convert("RGB").resize((width, height))
+    frame   = ImageOps.posterize(frame, 4)
+    idx_img = image_to_indices(frame, color_palette)
     idx_imgs.append(idx_img)
 
 remove_repeated_pixels(idx_imgs, width, height)
@@ -216,14 +262,97 @@ for idx_img in idx_imgs:
     rect_img = optimize_grid(idx_img, width, height)
     rect_imgs.append(rect_img)
 
-anim_code = animation_code(rect_imgs, color_pallet, 175)
-final_code = "\n".join(anim_code)
+mlog_codes = animation_code(rect_imgs, color_palette, 175)
+processor_count = len(mlog_codes)
 
-code_file_path = code_file_name + ".mlog"
+for mlog_code in mlog_codes:
+    print(len(mlog_code))
+
+
+def spiral_around_rect(w: int, h: int, n: int, s: int) -> list[tuple[int, int]]:
+    if n <= 0: return []
+
+    # rectangle limits
+    top = h
+    bottom = -s
+    right = w
+    left = -s
+
+    spiral = []
+
+    while len(spiral) < n:
+        # top (left -> right)
+        for x in range(left+s, right+1, s):
+            spiral.append((x, top))
+            if len(spiral) == n: return spiral
+
+        # right (top -> bottom)
+        for y in range(top-s, bottom-1, -s):
+            spiral.append((right, y))
+            if len(spiral) == n: return spiral
+
+        # bottom (right -> left)
+        for x in range(right-s, left-1, -s):
+            spiral.append((x, bottom))
+            if len(spiral) == n: return spiral
+
+        # left (bottom -> top)
+        for y in range(bottom+s, top+1, s):
+            spiral.append((left, y))
+            if len(spiral) == n: return spiral
+
+        # expand the limits, so the processors don't go on top of another
+        top += s
+        bottom -= s
+        right += s
+        left -= s
+
+    return spiral
+
+#TODO
+display_cols = 3
+display_rows = 3
+schematic_name = code_file_name
+
+
+processor_type = "micro"
+processor_size = 2
+if processor_size == 2: processor_type = "logic"
+processors = []
+processor_poss = spiral_around_rect(display_cols, display_rows, processor_count, processor_size)
+
+for i in range(processor_count):
+    x, y = processor_poss[i]
+    #dx = min(max(x, 0), display_cols-1)
+    #dy = min(max(y, 0), display_rows-1)
+
+    processor = f"@{processor_type}-processor at ({x} , {y}) processor\n" + \
+    f"links display1 as display1 end\n" + \
+    f"mlog = \"\"\"\n{"\n".join(mlog_codes[i])}\n\"\"\"\nend\n"
+
+    processors.append(processor)
+
+tag = f"display1"
+display_schemacode = f"{tag}: @logic-display at (0, 0)\n"
+
+schemacode = f'schematic \nname = "{schematic_name}"\n'
+for processor in processors:
+    schemacode += processor
+schemacode += display_schemacode
+schemacode += "end\n"
+
+print()
+
+
+schematic_path = schematic_name + ".mnd"
 try:
-    with open(code_file_path, "w") as f:
-        f.write(final_code)
-        print("\ncode saved as:", code_file_path)
+    with open(schematic_path, "w") as f:
+        f.write(schemacode)
+        from subprocess import run
+        run(["java", "-jar", "mindcode.jar", "cs", schematic_path, "-c"], check=True)
+
+        run(["rm", schematic_path])
+        run(["rm", schematic_name+".log"])
 except IOError as e:
     print(f"Couldn't write to file ({e})")
 
