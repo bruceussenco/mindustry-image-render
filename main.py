@@ -1,5 +1,10 @@
+#!/bin/python3
+
 import sys
 from PIL import Image, ImageOps
+
+def usage():
+    print("usage: ./compile.sh <image_path> <display_cols> <display_rows> <scrematic_name> <processor_size=2>")
 
 argc = len(sys.argv)
 
@@ -11,6 +16,7 @@ if argc == 6:
         sys.exit(1)
 elif argc != 5:
     print("[ERROR] you need to provide 4 or 5 args")
+    usage()
     sys.exit(1)
 
 image_path = sys.argv[1]
@@ -221,9 +227,15 @@ for processor in processors:
 schemacode += display_schemacode
 schemacode += "end\n"
 
+schematic_path = schematic_name + ".mnd"
 try:
-    with open(schematic_name + ".mnd", "w") as f:
+    with open(schematic_path, "w") as f:
         f.write(schemacode)
+        from subprocess import run
+        run(["java", "-jar", "mindcode.jar", "cs", schematic_path, "-c"], check=True)
+
+        run(["rm", schematic_path])
+        run(["rm", schematic_name+".log"])
 except IOError as e:
     print(f"Couldn't write to file ({e})")
 
